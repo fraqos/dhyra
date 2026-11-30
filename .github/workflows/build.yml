@@ -504,19 +504,19 @@ jobs:
           mkdir -p "$DIST_DIR"
           APK='app/build/outputs/apk/debug/app-debug.apk'
           test -s "$APK"
-          cp "$APK" "$GITHUB_WORKSPACE/dist/dhyra-v2.7.0.apk"
+          cp "$APK" "$GITHUB_WORKSPACE/dist/dhyra-v2.8.0.apk"
           if [[ "$BUILD_RELEASE" == "true" ]]; then
             if [[ "$SIGN_RELEASE" == "true" ]]; then
               RELEASE_APK='app/build/outputs/apk/release/app-release.apk'
               RELEASE_AAB='app/build/outputs/bundle/release/app-release.aab'
               test -s "$RELEASE_APK"
               test -s "$RELEASE_AAB"
-              cp "$RELEASE_APK" "$GITHUB_WORKSPACE/dist/dhyra-v2.7.0-release.apk"
-              cp "$RELEASE_AAB" "$GITHUB_WORKSPACE/dist/dhyra-v2.7.0-release.aab"
+              cp "$RELEASE_APK" "$GITHUB_WORKSPACE/dist/dhyra-v2.8.0-release.apk"
+              cp "$RELEASE_AAB" "$GITHUB_WORKSPACE/dist/dhyra-v2.8.0-release.aab"
             else
               RELEASE_APK='app/build/outputs/apk/release/app-release-unsigned.apk'
               test -s "$RELEASE_APK"
-              cp "$RELEASE_APK" "$GITHUB_WORKSPACE/dist/dhyra-v2.7.0-release-unsigned.apk"
+              cp "$RELEASE_APK" "$GITHUB_WORKSPACE/dist/dhyra-v2.8.0-release-unsigned.apk"
             fi
           fi
           python3 - "$GITHUB_WORKSPACE/dist" <<'PY'
@@ -545,8 +545,8 @@ jobs:
             SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
             APKSIGNER="$(find "$SDK_ROOT/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
             test -x "$APKSIGNER"
-            "$APKSIGNER" verify --verbose --print-certs "$GITHUB_WORKSPACE/dist/dhyra-v2.7.0-release.apk"
-            jarsigner -verify -certs "$GITHUB_WORKSPACE/dist/dhyra-v2.7.0-release.aab"
+            "$APKSIGNER" verify --verbose --print-certs "$GITHUB_WORKSPACE/dist/dhyra-v2.8.0-release.apk"
+            jarsigner -verify -certs "$GITHUB_WORKSPACE/dist/dhyra-v2.8.0-release.aab"
           fi
 
       - name: Report release APK size against 11 MB target
@@ -559,7 +559,7 @@ jobs:
           from pathlib import Path
           directory = Path(sys.argv[1])
           limit = 11_000_000
-          releases = sorted(directory.glob('dhyra-v2.7.0-release*.apk'))
+          releases = sorted(directory.glob('dhyra-v2.8.0-release*.apk'))
           if not releases:
               raise SystemExit('Release build was requested but no release APK was staged.')
           lines = ['## Release APK size budget (11 MB = 11,000,000 bytes)', '', '| APK | Size | Target | Result |', '|---|---:|---:|---|']
@@ -656,7 +656,7 @@ jobs:
       - name: Upload verified APK, source ZIP and checksums
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: dhyra-v2.7.0-build-${{ github.run_number }}-${{ github.run_attempt }}
+          name: dhyra-v2.8.0-build-${{ github.run_number }}-${{ github.run_attempt }}
           path: dist/*
           if-no-files-found: error
           retention-days: 30
@@ -684,7 +684,7 @@ jobs:
       - name: Download the exact source archive produced by the build job
         uses: actions/download-artifact@v8.0.2
         with:
-          name: dhyra-v2.7.0-build-${{ github.run_number }}-${{ github.run_attempt }}
+          name: dhyra-v2.8.0-build-${{ github.run_number }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/dhyra-build-artifact
 
       - name: Set up JDK 21
@@ -788,7 +788,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: dhyra-v2.7.0-physical-macrobenchmark-${{ github.run_number }}-${{ github.run_attempt }}
+          name: dhyra-v2.8.0-physical-macrobenchmark-${{ github.run_number }}-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/dhyra-project/benchmark/build/reports/
             ${{ runner.temp }}/dhyra-project/benchmark/build/outputs/connected_android_test_additional_output/
