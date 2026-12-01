@@ -233,6 +233,16 @@ jobs:
           gradle --version
           test -s "$ANDROID_SDK_ROOT/platforms/android-37.1/android.jar"
 
+      - name: Preflight Kotlin Compose Compiler artifact
+        working-directory: ${{ steps.project.outputs.dir }}
+        shell: bash
+        run: bash scripts/preflight-compose-plugin.sh
+
+      - name: Validate Gradle project configuration
+        working-directory: ${{ steps.project.outputs.dir }}
+        shell: bash
+        run: gradle --no-daemon --refresh-dependencies --info --stacktrace help
+
       - name: Run source, JavaScript and crash-safety checks
         working-directory: ${{ steps.project.outputs.dir }}
         shell: bash
