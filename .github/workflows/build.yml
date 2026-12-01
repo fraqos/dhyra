@@ -62,7 +62,7 @@ jobs:
             fi
           done
 
-      - name: Locate Android project (repository source or project ZIP)
+      - name: Prefer exactly one committed Android source ZIP when one exists
         id: project
         shell: bash
         run: |
