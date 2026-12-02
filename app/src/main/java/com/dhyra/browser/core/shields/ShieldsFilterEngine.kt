@@ -859,6 +859,7 @@ class ShieldsFilterEngine(rules: Collection<String>) {
                 if (p >= pattern.length) {
                     if (!anchorEnd || t == text.length) return true
                     if (lastStar >= 0) {
+                        if (starText >= text.length) return false
                         p = lastStar + 1
                         starText++
                         t = starText
@@ -873,6 +874,7 @@ class ShieldsFilterEngine(rules: Collection<String>) {
                     }
                     if (pattern[p] == '^' && p == pattern.lastIndex) return true
                     if (lastStar >= 0) {
+                        if (starText >= text.length) return false
                         p = lastStar + 1
                         starText++
                         t = starText
@@ -887,6 +889,7 @@ class ShieldsFilterEngine(rules: Collection<String>) {
                     lastStar = p++
                     starText = t
                 } else if (lastStar >= 0) {
+                    if (starText >= text.length) return false
                     p = lastStar + 1
                     starText++
                     t = starText

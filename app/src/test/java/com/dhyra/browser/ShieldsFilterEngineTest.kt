@@ -71,6 +71,15 @@ class ShieldsFilterEngineTest {
     }
 
     @Test
+    fun wildcardMismatchAtEndStopsBacktracking() {
+        val engine = ShieldsFilterEngine(listOf("|https://cdn.example/foo*bar|"))
+
+        assertTrue(engine.shouldBlock("https://cdn.example/fooxbar", "https://publisher.test/"))
+        assertFalse(engine.shouldBlock("https://cdn.example/foox", "https://publisher.test/"))
+        assertFalse(engine.shouldBlock("https://cdn.example/fooxbarz", "https://publisher.test/"))
+    }
+
+    @Test
     fun supportsCosmeticRulesAndDomainExceptions() {
         val engine = ShieldsFilterEngine(
             listOf(
@@ -413,6 +422,7 @@ class ShieldsFilterEngineTest {
         supportsDomainOptionsAndThirdPartyExceptions()
         exceptionsOverrideBlockingRulesRegardlessOfOrder()
         supportsPathAnchorsWildcardsAndSeparators()
+        wildcardMismatchAtEndStopsBacktracking()
         supportsCosmeticRulesAndDomainExceptions()
         classifiesCommonWebViewRequestTypes()
         classifiesPingAndWebSocketHeadersWithoutPretendingToSupportWebRTC()

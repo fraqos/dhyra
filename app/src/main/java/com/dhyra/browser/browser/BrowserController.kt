@@ -1902,12 +1902,21 @@ class BrowserController(
                         headers = request.requestHeaders,
                         isPopup = popupNavigation
                     )
-                    val blockedByFilter = siteFilterEnabled && shieldsFilterEngine.shouldBlock(
-                        url = url,
-                        pageUrl = filterPageUrl,
-                        resourceType = resourceType,
-                        documentUrl = if (request.isForMainFrame) url else filterPageUrl
-                    )
+                    val blockedByFilter = if (siteFilterEnabled) {
+                        try {
+                            shieldsFilterEngine.shouldBlock(
+                                url = url,
+                                pageUrl = filterPageUrl,
+                                resourceType = resourceType,
+                                documentUrl = if (request.isForMainFrame) url else filterPageUrl
+                            )
+                        } catch (error: RuntimeException) {
+                            Log.e(TAG, "Shields request matcher failed for tab=$id; allowing request", error)
+                            false
+                        }
+                    } else {
+                        false
+                    }
                     // The heuristic is deliberately limited to top-level documents. It never
                     // guesses that a normal image/script/API request is gambling content.
                     val judolAssessment = if (request.isForMainFrame && siteJudolEnabled) {
