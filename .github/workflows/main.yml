@@ -1,0 +1,230 @@
+name: DHYRA Android Build
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dhyra-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Test and build Android APK / AAB
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      # The source ZIP may be committed as an archive. Extract it before
+      # setup-gradle so the basic cache provider can see the Gradle files.
+      - name: Locate or extract the DHYRA Gradle project
+        id: locate-project
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          workspace="$GITHUB_WORKSPACE"
+          find_project_roots() {
+            local -n result_ref=$1
+            result_ref=()
+            while IFS= read -r -d '' wrapper; do
+              candidate="$(dirname "$wrapper")"
+              if [[ -f "$candidate/settings.gradle.kts" || -f "$candidate/settings.gradle" ]]; then
+                result_ref+=("$(realpath "$candidate")")
+              fi
+            done < <(find "$workspace" -type f -name gradlew \
+              -not -path "$workspace/.git/*" -print0)
+          }
+
+          project_roots=()
+          find_project_roots project_roots
+
+          if (( ${#project_roots[@]} == 0 )); then
+            command -v unzip >/dev/null || {
+              echo 'unzip is required to extract the DHYRA source archive.' >&2
+              exit 1
+            }
+            source_archives=()
+            while IFS= read -r -d '' archive; do
+              if unzip -Z1 "$archive" 2>/dev/null | grep -Eq '(^|/)gradlew$' \
+                && unzip -Z1 "$archive" 2>/dev/null | grep -Eq '(^|/)settings\.gradle(\.kts)?$'; then
+                source_archives+=("$archive")
+              fi
+            done < <(find "$workspace" -maxdepth 5 -type f -iname '*.zip' \
+              -not -path "$workspace/.git/*" -print0)
+
+            if (( ${#source_archives[@]} == 1 )); then
+              extract_dir="$workspace/dhyra-source"
+              rm -rf "$extract_dir"
+              mkdir -p "$extract_dir"
+              echo "Extracting DHYRA source archive: ${source_archives[0]}"
+              unzip -q "${source_archives[0]}" -d "$extract_dir"
+              find_project_roots project_roots
+            elif (( ${#source_archives[@]} > 1 )); then
+              printf 'Multiple ZIP archives containing Gradle projects were found:\n' >&2
+              printf ' - %s\n' "${source_archives[@]}" >&2
+              echo 'Keep only one DHYRA source ZIP in the repository, or commit the extracted project.' >&2
+              exit 1
+            fi
+          fi
+
+          if (( ${#project_roots[@]} != 1 )); then
+            cat >&2 <<'EOF'
+          ERROR: No unique DHYRA Gradle project was found in the checked-out repository.
+
+          The repository must contain either:
+            1. The extracted DHYRA source at its root (gradlew, settings.gradle.kts,
+               build.gradle.kts, app/, benchmark/, and gradle/), or
+            2. Exactly one committed source ZIP containing those files.
+
+          Uploading only the workflow file is not enough to build an Android app.
+          Do not upload the ZIP only to GitHub Releases; it must be present in the
+          repository checkout for this workflow to extract it.
+          EOF
+            echo 'Gradle files found in workspace:' >&2
+            find "$workspace" -type f \( -name '*.gradle' -o -name '*.gradle.kts' \
+              -o -name 'gradle-wrapper.properties' -o -name 'gradlew' \) \
+              -not -path "$workspace/.git/*" -print >&2 | head -100 || true
+            exit 1
+          fi
+
+          project_dir="${project_roots[0]}"
+          [[ -f "$project_dir/settings.gradle.kts" || -f "$project_dir/settings.gradle" ]]
+          [[ -f "$project_dir/build.gradle.kts" || -f "$project_dir/build.gradle" ]]
+          [[ -f "$project_dir/gradle/wrapper/gradle-wrapper.properties" ]]
+          chmod 0755 "$project_dir/gradlew"
+          echo "DHYRA_PROJECT_DIR=$project_dir" >> "$GITHUB_ENV"
+          echo "project_dir=$project_dir" >> "$GITHUB_OUTPUT"
+          echo "Using DHYRA Gradle project: $project_dir"
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4.0.4
+
+      - name: Install Android build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager --install \
+            'platforms;android-37.1' \
+            'build-tools;36.0.0' \
+            'platform-tools'
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          test -n "$sdk_root" || { echo 'Android SDK root was not exported.' >&2; exit 1; }
+          test -f "$sdk_root/platforms/android-37.1/android.jar" || { echo 'Android API 37.1 android.jar is missing.' >&2; exit 1; }
+          test -x "$sdk_root/build-tools/36.0.0/aapt2" || { echo 'Android Build Tools 36.0.0 aapt2 is missing.' >&2; exit 1; }
+
+      # Run only after the Gradle project has been located/extracted.
+      - name: Configure Gradle caching
+        uses: gradle/actions/setup-gradle@v6.4.1
+        with:
+          cache-provider: basic
+          validate-wrappers: false
+
+      - name: Bootstrap and verify the Gradle Wrapper
+        working-directory: ${{ env.DHYRA_PROJECT_DIR }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon --version
+          printf '%s  %s\n' \
+            '7a9ce74cff467ca1bf60a4fcd9f05185acceda4d0f382434d393e17864262c5d' \
+            'gradle/wrapper/gradle-wrapper.jar' | sha256sum --check --status
+
+      - name: Validate Gradle project configuration
+        working-directory: ${{ env.DHYRA_PROJECT_DIR }}
+        run: ./gradlew --no-daemon --stacktrace help
+
+      - name: Run JavaScript regression tests
+        working-directory: ${{ env.DHYRA_PROJECT_DIR }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/test-fingerprint-protection.cjs
+          node scripts/test-page-translation.cjs
+          node scripts/test-translation-retries.cjs
+
+      - name: Configure optional production release signing
+        shell: bash
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.DHYRA_RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.DHYRA_RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.DHYRA_RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.DHYRA_RELEASE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$RELEASE_KEYSTORE_BASE64" || \
+                -n "$RELEASE_STORE_PASSWORD" || \
+                -n "$RELEASE_KEY_ALIAS" || \
+                -n "$RELEASE_KEY_PASSWORD" ]]; then
+            test -n "$RELEASE_KEYSTORE_BASE64"
+            test -n "$RELEASE_STORE_PASSWORD"
+            test -n "$RELEASE_KEY_ALIAS"
+            test -n "$RELEASE_KEY_PASSWORD"
+            keystore_path="$RUNNER_TEMP/dhyra-release.jks"
+            printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$keystore_path"
+            test -s "$keystore_path"
+            {
+              echo "DHYRA_RELEASE_STORE_FILE=$keystore_path"
+              echo "DHYRA_RELEASE_STORE_PASSWORD=$RELEASE_STORE_PASSWORD"
+              echo "DHYRA_RELEASE_KEY_ALIAS=$RELEASE_KEY_ALIAS"
+              echo "DHYRA_RELEASE_KEY_PASSWORD=$RELEASE_KEY_PASSWORD"
+            } >> "$GITHUB_ENV"
+            echo "Production release signing configured."
+          else
+            echo "No production keystore secret; CI will sign release outputs with its temporary debug key."
+          fi
+
+      - name: Run unit tests, lint, and assemble the benchmark APK
+        working-directory: ${{ env.DHYRA_PROJECT_DIR }}
+        run: >-
+          ./gradlew --no-daemon --stacktrace
+          :app:testDebugUnitTest
+          :app:lintRelease
+          :benchmark:assembleBenchmark
+
+      # Keep APK split generation and App Bundle generation in separate Gradle
+      # invocations. app/build.gradle.kts enables the APK ABI split DSL only for
+      # assembleRelease; bundleRelease uses android.bundle.abi.enableSplit.
+      - name: Build ABI-specific release APKs
+        working-directory: ${{ env.DHYRA_PROJECT_DIR }}
+        run: ./gradlew --no-daemon --stacktrace :app:assembleRelease
+
+      - name: Build Android App Bundle
+        working-directory: ${{ env.DHYRA_PROJECT_DIR }}
+        run: ./gradlew --no-daemon --stacktrace :app:bundleRelease
+
+      - name: Show package sizes
+        if: always()
+        working-directory: ${{ env.DHYRA_PROJECT_DIR }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          find app/build/outputs/apk/release app/build/outputs/bundle/release \
+            -type f \( -name '*.apk' -o -name '*.aab' \) \
+            -printf '%p %k KB\n' 2>/dev/null || true
+
+      - name: Upload APK and AAB artifacts
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: dhyra-browser-${{ github.run_attempt }}-release
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            ${{ env.DHYRA_PROJECT_DIR }}/app/build/outputs/apk/release/*.apk
+            ${{ env.DHYRA_PROJECT_DIR }}/app/build/outputs/bundle/release/*.aab
