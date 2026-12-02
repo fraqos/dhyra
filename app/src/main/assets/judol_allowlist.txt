@@ -1,0 +1,3 @@
+! DHYRA local false-positive allowlist.
+! Add a hostname here if a confirmed legitimate site is incorrectly matched.
+! Entries override the local judol_domains.txt and heuristic decisions.

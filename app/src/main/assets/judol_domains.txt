@@ -1,0 +1,4 @@
+! DHYRA local confirmed gambling-domain list.
+! Add only verified hostnames. One hostname per line; subdomains are matched safely.
+! Supported examples of syntax (not active entries): example.invalid OR ||example.invalid^
+! No network request or remote list is used by this file.

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="dhyra_window_background">#F7F7FA</color>
+    <color name="dhyra_accent">#6F68C8</color>
+    <color name="dhyra_splash_background">#F7F8FC</color>
+    <color name="dhyra_launcher_background">#EAF1FC</color>
+</resources>
